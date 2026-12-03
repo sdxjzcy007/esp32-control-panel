@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>ESP32-CAM MQTT 远程控制台</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;background:#0f1115;color:#e8eaed;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:15px}
+  .wrap{max-width:520px;margin:0 auto;padding:14px 14px 30px}
+  .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+  .title{font-size:17px;font-weight:600;letter-spacing:.4px}
+  .pill{font-size:12px;padding:5px 10px;border-radius:999px;background:#2a2d35;color:#9aa0a6}
+  .pill.online{background:#12331f;color:#5ee08a}
+  .pill.offline{background:#3a1c1c;color:#ff8a80}
+  .pill.warn{background:#3a2e12;color:#ffcf5c}
+  .card{background:#191c22;border:1px solid #2a2e37;border-radius:12px;padding:14px;margin-bottom:12px}
+  .status-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13px;color:#9aa0a6}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:5px;background:#666}
+  .dot.g{background:#5ee08a}.dot.r{background:#ff6b6b}.dot.y{background:#ffcf5c}
+  .btns{display:flex;flex-direction:column;gap:12px;margin-top:4px}
+  .btn{min-height:72px;font-size:21px;font-weight:600;border:0;border-radius:14px;
+    background:#2c7be5;color:#fff;transition:transform .08s,background .15s;touch-action:manipulation}
+  .btn.on{background:#e5533c;transform:scale(.98)}
+  .btn:disabled{opacity:.6}
+  .btn.ok{background:#1d9e75}
+  label{display:block;font-size:12px;color:#9aa0a6;margin:10px 0 4px}
+  input{width:100%;padding:10px 11px;font-size:14px;border-radius:8px;border:1px solid #343943;
+    background:#101318;color:#e8eaed;outline:none}
+  input:focus{border-color:#4c8bf5}
+  .hint{font-size:12px;color:#7d838f;line-height:1.6;margin-top:8px}
+  .msg{min-height:18px;margin-top:10px;font-size:13px;color:#ff8a80}
+  .toggle{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#c8ccd4;cursor:pointer}
+  .toggle span:last-child{color:#4c8bf5}
+  .hidden{display:none}
+  .row2{display:flex;gap:10px}.row2>div{flex:1;min-width:0}
+  .log{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:#7d838f;
+    max-height:90px;overflow:auto;white-space:pre-wrap;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="title">ESP32-CAM · 远程控制</div>
+    <div class="pill" id="devPill">未连接</div>
+  </div>
+
+  <div class="card">
+    <div class="status-row">
+      <span><i class="dot" id="mqttDot"></i>MQTT <b id="mqttTxt" style="font-weight:500">连接中</b></span>
+      <span><i class="dot" id="devDot"></i>设备 <b id="devTxt" style="font-weight:500">未知</b></span>
+    </div>
+    <div class="msg" id="msg"></div>
+    <div class="btns">
+      <button class="btn" id="b1" onclick="press(1)">LED 1</button>
+      <button class="btn" id="b2" onclick="press(2)">LED 2</button>
+      <button class="btn" id="b3" onclick="press(3)">LED 3</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="toggle" onclick="toggleCfg()">
+      <span>MQTT 连接设置</span><span id="cfgArrow">展开 ▾</span>
+    </div>
+    <div id="cfg" class="hidden">
+      <label>Broker WSS 地址</label>
+      <input id="url" value="wss://broker.emqx.io:8084/mqtt" placeholder="wss://xxx.emqxsl.cn:8084/mqtt">
+      <div class="row2">
+        <div><label>用户名</label><input id="user" value="emqx"></div>
+        <div><label>密码</label><input id="pass" type="password" value="public"></div>
+      </div>
+      <label>Topic 前缀（须与固件一致）</label>
+      <input id="prefix" value="esp32cam/cam01">
+      <label>Client ID（随机生成，一般不用改）</label>
+      <input id="cid" value="">
+      <div style="margin-top:14px;display:flex;gap:8px">
+        <button onclick="saveCfg()" style="flex:1;padding:10px;border:0;border-radius:8px;background:#1d9e75;color:#fff;font-size:14px">保存并重连</button>
+      </div>
+      <div class="hint">配置只保存在本机浏览器，不会上传到网页服务器。公共 broker 上的消息其他人也能订阅，正式使用请换成自己的 EMQX 账户和随机 topic 前缀。</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="toggle" onclick="toggleLog()"><span>事件日志</span><span id="logArrow">展开 ▾</span></div>
+    <div id="logBox" class="log hidden"></div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var client=null, connected=false, deviceOnline=false;
+  var timers={1:null,2:null,3:null};
+
+  // 依次尝试多个 CDN 加载 mqtt.js，避免单个源被墙导致整页失效
+  function loadMqtt(done){
+    if(typeof mqtt!=='undefined'){done(null);return;}
+    var urls=[
+      'https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js',
+      'https://unpkg.com/mqtt@5.10.3/dist/mqtt.min.js',
+      'https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.10.3/mqtt.min.js'
+    ];
+    var i=0;
+    (function next(){
+      if(i>=urls.length){done(new Error('all CDN failed'));return;}
+      var s=document.createElement('script');
+      s.src=urls[i++];
+      s.onload=function(){done(typeof mqtt==='undefined'?new Error('no global mqtt'):null);};
+      s.onerror=next;
+      document.head.appendChild(s);
+    })();
+  }
+
+  function $(id){return document.getElementById(id);}
+  function log(s){
+    var box=$('logBox');
+    var t=new Date().toLocaleTimeString('zh-CN',{hour12:false});
+    box.textContent='['+t+'] '+s+'\n'+box.textContent;
+    if(box.textContent.length>4000) box.textContent=box.textContent.slice(0,4000);
+  }
+  function msg(s){$('msg').textContent=s;clearTimeout(msg._t);msg._t=setTimeout(function(){$('msg').textContent='';},5000);}
+  function setUi(){
+    var pill=$('devPill');
+    if(!connected){pill.textContent='MQTT 连接中';pill.className='pill warn';}
+    else if(deviceOnline){pill.textContent='设备在线';pill.className='pill online';}
+    else{pill.textContent='设备离线';pill.className='pill offline';}
+
+    $('mqttDot').className='dot '+(connected?'g':'y');
+    $('mqttTxt').textContent=connected?'已连接':'连接中';
+    $('devDot').className='dot '+(deviceOnline?'g':'r');
+    $('devTxt').textContent=deviceOnline?'在线':'离线';
+    for(var i=1;i<=3;i++) $('b'+i).disabled=!connected;
+  }
+  function toggleCfg(){
+    var c=$('cfg'),h=c.classList.toggle('hidden');
+    $('cfgArrow').textContent=h?'展开 ▾':'收起 ▴';
+  }
+  function toggleLog(){
+    var c=$('logBox'),h=c.classList.toggle('hidden');
+    $('logArrow').textContent=h?'展开 ▾':'收起 ▴';
+  }
+  function genCid(){
+    return 'web-'+Math.random().toString(36).slice(2,10);
+  }
+  function cfg(){
+    var p=$('prefix').value.trim()||'esp32cam/cam01';
+    return {
+      url:$('url').value.trim()||'wss://broker.emqx.io:8084/mqtt',
+      user:$('user').value,
+      pass:$('pass').value,
+      prefix:p,
+      cid:$('cid').value.trim()||genCid(),
+      cmd:p+'/led/set',
+      state:p+'/led/state',
+      online:p+'/online'
+    };
+  }
+  function saveCfg(){
+    var c=cfg();
+    localStorage.setItem('mqtt_cam_cfg',JSON.stringify({
+      url:c.url,user:c.user,pass:c.pass,prefix:c.prefix,cid:c.cid
+    }));
+    log('配置已保存到本机');
+    connect();
+  }
+  function loadCfg(){
+    try{
+      var s=JSON.parse(localStorage.getItem('mqtt_cam_cfg')||'null');
+      if(s){
+        if(s.url)$('url').value=s.url;
+        if(s.user!==undefined)$('user').value=s.user;
+        if(s.pass!==undefined)$('pass').value=s.pass;
+        if(s.prefix)$('prefix').value=s.prefix;
+        if(s.cid)$('cid').value=s.cid;
+      }
+    }catch(e){}
+    if(!$('cid').value) $('cid').value=genCid();
+  }
+
+  function connect(){
+    if(typeof mqtt==='undefined'){
+      msg('mqtt.js 加载失败，请检查网络或 CDN');
+      log('ERROR: mqtt.js not loaded');
+      return;
+    }
+    if(client){try{client.end(true);}catch(e){} client=null;}
+    connected=false;deviceOnline=false;setUi();
+    var c=cfg();
+    log('连接 '+c.url+' ...');
+    try{
+      client=mqtt.connect(c.url,{
+        username:c.user||undefined,
+        password:c.pass||undefined,
+        clientId:c.cid,
+        clean:true,
+        keepalive:60,
+        reconnectPeriod:4000,
+        connectTimeout:15000
+      });
+    }catch(e){msg('连接参数错误: '+e.message);return;}
+
+    client.on('connect',function(){
+      connected=true;setUi();
+      log('MQTT 已连接');
+      client.subscribe(c.online,{qos:1},function(err){
+        if(err) log('订阅 online 失败: '+err.message);
+      });
+      client.subscribe(c.state,{qos:1},function(err){
+        if(err) log('订阅 state 失败: '+err.message);
+      });
+    });
+    client.on('reconnect',function(){log('重连中…');});
+    client.on('close',function(){connected=false;deviceOnline=false;setUi();});
+    client.on('offline',function(){connected=false;deviceOnline=false;setUi();});
+    client.on('error',function(e){log('错误: '+(e&&e.message?e.message:e));msg('MQTT 错误: '+(e&&e.message?e.message:e));});
+
+    client.on('message',function(topic,payload){
+      var s=payload.toString();
+      if(topic===c.online){
+        deviceOnline=(s==='online');
+        setUi();
+        log('设备状态: '+s);
+        if(!deviceOnline) msg('设备离线，请检查 ESP32 是否通电联网');
+      }else if(topic===c.state){
+        try{
+          var j=JSON.parse(s);
+          updateBtn(j.ch,j.on,j.remaining_ms);
+        }catch(e){log('状态格式错误: '+s);}
+      }
+    });
+  }
+
+  function updateBtn(ch,on,remain){
+    var b=$('b'+ch);
+    if(!b) return;
+    clearTimeout(timers[ch]);timers[ch]=null;
+    if(on){
+      b.classList.add('on');
+      b.textContent='LED '+ch+' · 点亮中';
+      timers[ch]=setTimeout(function(){
+        b.classList.remove('on');
+        b.textContent='LED '+ch;
+      },(remain||1000)+150);
+    }else{
+      b.classList.remove('on');
+      b.textContent='LED '+ch;
+    }
+  }
+
+  window.press=function(ch){
+    if(!connected||!client){msg('MQTT 未连接');return;}
+    var c=cfg();
+    var payload=JSON.stringify({ch:ch,on:true,ms:1000});
+    client.publish(c.cmd,payload,{qos:1},function(err){
+      if(err) msg('发送失败: '+err.message);
+      else log('已发送 '+payload);
+    });
+    var b=$('b'+ch);
+    b.classList.add('on');
+    b.textContent='LED '+ch+' · 发送中';
+    clearTimeout(timers[ch]);
+    timers[ch]=setTimeout(function(){
+      if(!deviceOnline){b.classList.remove('on');b.textContent='LED '+ch;}
+    },3000);
+  };
+
+  loadCfg();
+  setUi();
+  loadMqtt(function(err){
+    if(err){msg('控制库加载失败，请检查网络');log('ERROR: '+err.message);return;}
+    connect();
+  });
+})();
+</script>
+</body>
+</html>
