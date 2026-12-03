@@ -37,6 +37,8 @@
   .row2{display:flex;gap:10px}.row2>div{flex:1;min-width:0}
   .log{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:#7d838f;
     max-height:90px;overflow:auto;white-space:pre-wrap;line-height:1.5}
+  .setup-tip{font-size:12px;color:#ffcf5c;background:#3a2e12;border:1px solid #5a4415;
+    border-radius:8px;padding:9px 11px;margin-bottom:11px;line-height:1.6}
 </style>
 </head>
 <body>
@@ -51,6 +53,7 @@
       <span><i class="dot" id="mqttDot"></i>MQTT <b id="mqttTxt" style="font-weight:500">连接中</b></span>
       <span><i class="dot" id="devDot"></i>设备 <b id="devTxt" style="font-weight:500">未知</b></span>
     </div>
+    <div class="setup-tip" id="tip">首次使用：展开下方「MQTT 连接设置」，把 WSS 地址改成你自己的 EMQX（当前是公共测试 broker，收不到设备状态）</div>
     <div class="msg" id="msg"></div>
     <div class="btns">
       <button class="btn" id="b1" onclick="press(1)">LED 1</button>
@@ -160,7 +163,8 @@
     localStorage.setItem('mqtt_cam_cfg',JSON.stringify({
       url:c.url,user:c.user,pass:c.pass,prefix:c.prefix,cid:c.cid
     }));
-    log('配置已保存到本机');
+    if(c.url.indexOf('broker.emqx.io')<0) $('tip').classList.add('hidden');
+    log('配置已保存到本机，正在重连');
     connect();
   }
   function loadCfg(){
@@ -220,7 +224,7 @@
         deviceOnline=(s==='online');
         setUi();
         log('设备状态: '+s);
-        if(!deviceOnline) msg('设备离线，请检查 ESP32 是否通电联网');
+        if(!deviceOnline) msg('设备离线：确认网页与 ESP32 连的是同一个 broker，且 topic 前缀一致');
       }else if(topic===c.state){
         try{
           var j=JSON.parse(s);
@@ -263,6 +267,11 @@
       if(!deviceOnline){b.classList.remove('on');b.textContent='LED '+ch;}
     },3000);
   };
+
+  // HTML 内联 onclick 只能访问全局函数，必须显式暴露
+  window.toggleCfg=toggleCfg;
+  window.toggleLog=toggleLog;
+  window.saveCfg=saveCfg;
 
   loadCfg();
   setUi();
