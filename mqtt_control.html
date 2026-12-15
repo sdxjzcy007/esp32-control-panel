@@ -314,9 +314,9 @@
     var b=$('b'+ch); if(!b) return;
     clearTimeout(timers[ch]);timers[ch]=null;
     if(on){
-      b.classList.add('on'); b.textContent='LED '+ch+' · 点亮中';
-      timers[ch]=setTimeout(function(){b.classList.remove('on');b.textContent='LED '+ch;},(remain||1000)+150);
-    }else{ b.classList.remove('on'); b.textContent='LED '+ch; }
+      b.classList.add('on');  // 仅高亮反馈，文字始终固定为 开/关/停
+      timers[ch]=setTimeout(function(){b.classList.remove('on');},(remain||1000)+150);
+    }else{ b.classList.remove('on'); }
   }
 
   window.press=function(ch){
@@ -326,9 +326,9 @@
     client.publish(c.cmd,payload,{qos:1},function(err){
       if(err) msg('发送失败: '+err.message); else log('已发送 '+payload);
     });
-    var b=$('b'+ch); b.classList.add('on'); b.textContent='LED '+ch+' · 发送中';
+    var b=$('b'+ch); b.classList.add('on');  // 仅高亮反馈，文字保持 开/关/停
     clearTimeout(timers[ch]);
-    timers[ch]=setTimeout(function(){b.classList.remove('on');b.textContent='LED '+ch;},3000);
+    timers[ch]=setTimeout(function(){b.classList.remove('on');},3000);
   };
 
   window.toggleCfg=toggleCfg;
