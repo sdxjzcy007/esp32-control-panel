@@ -215,10 +215,13 @@
   }
   function onImageChunk(j){
     if(!j || j.data===undefined) return;
-    if(j.id!==imgBuf.id){ resetImg(j.id,j.total||0); }
+    // 旧图（迟到/排队）的块一律丢弃，避免多张图交错导致缓冲来回重置
+    if(j.id<imgBuf.id) return;
+    if(j.id>imgBuf.id){ resetImg(j.id,j.total||0); }
     if(j.total && j.total!==imgBuf.total){ imgBuf.total=j.total; }
     // 结束标记：data 为空
     if(j.data===''){
+      if(j.id!==imgBuf.id) return;  // 只认当前图的结束标记
       if(snapBusy){
         snapBusy=false; clearTimeout(snapWatchdog); setUi();
       }
@@ -254,6 +257,7 @@
     if(!deviceOnline){msg('设备离线，无法拍照');return;}
     if(snapBusy){return;}
     var c=cfg();
+    imgBuf={id:0,total:0,parts:{},got:0};  // 新请求先清空缓冲，杜绝上一张残留交错
     snapBusy=true; imgStatus('已发送拍照请求…'); $('progBar').style.width='0%'; setUi();
     client.publish(c.snapSet,'1',{qos:1},function(err){
       if(err){msg('发送失败: '+err.message);snapBusy=false;setUi();}
@@ -296,6 +300,7 @@
         deviceOnline=(s==='online');
         setUi();log('设备状态: '+s);
         if(deviceOnline&&!was){
+          imgBuf={id:0,total:0,parts:{},got:0};  // 设备重启后 id 从 1 重新计数，先归零
           // 设备刚上线，订阅可能尚未完成，稍等再自动抓一张
           setTimeout(function(){ if(deviceOnline&&!snapBusy) takeSnap(); },1200);
         }
