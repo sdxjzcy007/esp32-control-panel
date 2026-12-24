@@ -91,16 +91,16 @@
       <span>MQTT 连接设置</span><span id="cfgArrow">展开 ▾</span>
     </div>
     <div id="cfg" class="hidden">
-      <label>Broker WSS 地址 hidden</label>
-      <input id="url" value="wss://zaa1ee01.ala.cn-hangzhou.emqxsl.cn:8084/mqtt" placeholder="wss://xxx.emqxsl.cn:8084/mqtt">
-      <div class="row2">
+      <label style="display: none;">Broker WSS 地址</label> <!--不显示-->
+      <input type="hidden" id="url" value="wss://zaa1ee01.ala.cn-hangzhou.emqxsl.cn:8084/mqtt" placeholder="wss://xxx.emqxsl.cn:8084/mqtt">  <!--不显示-->
+      <div class="row2"> 
         <div><label>用户名</label><input id="user" value="sdxjzcy"></div>
         <div><label>密码</label><input id="pass" type="password" value=""></div>
       </div>
-      <label>Topic 前缀（须与固件一致）</label>
-      <input id="prefix" value="esp32cam/cam01">
-      <label>Client ID（随机生成，一般不用改）</label>
-      <input id="cid" value="">
+      <label style="display: none;">Topic 前缀（须与固件一致）</label>  <!--不显示-->
+      <input type="hidden"  id="prefix" value="esp32cam/cam01">  <!--不显示-->
+      <label style="display: none;">Client ID（随机生成，一般不用改）</label>   <!--不显示-->
+      <input type="hidden" id="cid" value="">  <!--不显示-->
       <div style="margin-top:14px;display:flex;gap:8px">
         <button onclick="saveCfg()" style="flex:1;padding:10px;border:0;border-radius:8px;background:#1d9e75;color:#fff;font-size:14px">保存并重连</button>
       </div>
